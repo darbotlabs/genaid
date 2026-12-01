@@ -80,7 +80,7 @@
     "mathjs": "^15.2.0",
     "merge-descriptors": "^2.0.0",
     "mime": "^4.0.7",
-    "minimatch": "^11.0.1",
+    "minimatch": "^11.0.8",
     "minisearch": "^7.1.2",
     "mustache": "^4.2.0",
     "nanoid": "^5.1.16",
