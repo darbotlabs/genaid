@@ -80,6 +80,12 @@ $`Analyze FILE and extract data to JSON using the ${schema} schema.`
 
 ---
 
+### DoodleScript visual feedback
+
+Draw color-coded, source-bound feedback instead of voting thumbs up or down. DoodleScript preserves raw strokes, 254 stable Braille semantic slots per image, reviewable traces and separate inferred masks. See the [DoodleScript contract and local editor](./docs/src/content/docs/reference/scripts/doodlescript.md).
+
+---
+
 ### Data Schemas
 
 Define, validate, and repair data using [schemas](https://darbotlabs.github.io/genaid/reference/scripts/schemas). Zod support builtin.
