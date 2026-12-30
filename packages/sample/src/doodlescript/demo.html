@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoodleScript · visual feedback</title>
+<style>
+*{box-sizing:border-box}body{background:#000;color:#f4f4f5;font:16px system-ui;margin:0;padding:1rem}main{max-width:1100px;margin:auto}
+section{border:1px solid #353d48;border-radius:8px;padding:1rem;margin:1rem 0}
+label{display:flex;gap:.35rem;flex-direction:column;font-size:.92rem}button,input,select{color:inherit;background:#15191e;border:1px solid #49525e;border-radius:5px;padding:.5rem;max-width:100%}
+button[disabled]{opacity:.4}button{cursor:pointer}.row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}.editor{position:relative;width:100%;background:#080b0f}
+canvas{display:block;width:100%;height:auto;touch-action:none;background:#000}#draw{position:absolute;inset:0;background:transparent}
+code{overflow-wrap:anywhere;color:#9ab9e0}#status{white-space:pre-wrap}#source{font-size:.85rem;overflow-wrap:anywhere}.chip{border-radius:4px;padding:.25rem .5rem;color:#fff}
+</style>
+<main>
+<h1>DoodleScript</h1>
+<p>Draw what you mean instead of ranking an answer. Green floor, blue/cyan walls, orange ceiling and purple objects.</p>
+<section class="row">
+<label>Source photo (local; not uploaded)<input id="photo" type="file" accept="image/*"></label>
+<label>Load saved annotation JSON for this photo<input id="load" type="file" accept=".json,application/json"></label>
+<button id="save" disabled>Export editable strokes</button><button id="packet" disabled>Export agent review packet</button>
+</section>
+<p id="source">Choose a source image to begin.</p>
+<section class="row">
+<label>Semantic slot (1–254)<input id="id" type="number" min="1" max="254" value="1"></label>
+<label>Label<input id="label" maxlength="160" value="Floor"></label>
+<label>Axis / role<select id="axis"><option value="floor">Floor (green)</option><option value="wall-x">Wall X (blue)</option><option value="wall-y">Wall Y (cyan)</option><option value="ceiling">Ceiling (orange)</option><option value="object">Object (purple)</option><option value="other">Other (red)</option></select></label>
+<button id="add" disabled>Add slot</button>
+<label>Existing slot<select id="tag"></select></label>
+<label>Mark<select id="mode"><option value="brush">Scribble (evidence only)</option><option value="contour">Explicit closed outline</option></select></label>
+<label>Brush radius (%)<input id="radius" type="range" min=".3" max="4" step=".1" value="1.2"></label>
+<label><span><input id="infer" type="checkbox"> Inferred envelopes</span> Not geometry</label>
+</section>
+<section><div class="editor"><canvas id="base" width="640" height="320"></canvas><canvas id="draw" width="640" height="320" aria-label="Doodle surface canvas"></canvas></div>
+<div id="legend"></div><p id="status" role="status">No source loaded.</p>
+<p>Direct strokes, explicit contours and inferred envelopes are separate. Conflicting human markings are shown in white. A 2D mark does not establish a calibrated 3D ray, surface or metric dimension.</p></section>
+</main>
+<script type="module">
+import {sha256Bytes,createDocument,addTag,addStroke,parseDocument,serializeDocument,reviewPacket,paletteColor,rasterize} from "./index.mjs"
+const $=id=>document.getElementById(id)
+const ctx=$("base").getContext("2d"), ink=$("draw").getContext("2d")
+let doc=null,pending=null,generation=0,committed=null
+const status=t=>$("status").textContent=t
+function setEnabled(ok){for(const id of ["add","save","packet"])$(id).disabled=!ok}
+function rebuild(){
+    $("tag").replaceChildren();$("legend").replaceChildren()
+    for(const t of doc.tags){
+        const opt=document.createElement("option");opt.value=t.id;opt.textContent=t.glyph+" "+t.label;$("tag").append(opt)
+        const chip=document.createElement("span");chip.className="chip";chip.style.background=paletteColor(t).solid;chip.textContent=t.glyph+" "+t.label;$("legend").append(chip)
+    }
+}
+$("photo").addEventListener("change",async()=>{
+    const f=$("photo").files[0];if(!f)return
+    const token=++generation
+    let url
+    try{
+        const bytes=await f.arrayBuffer();const sha=await sha256Bytes(bytes)
+        const img=new Image();url=URL.createObjectURL(f);img.src=url;await img.decode()
+        if(token!==generation)return
+        doc=createDocument({sha256:sha,width:img.naturalWidth,height:img.naturalHeight})
+        doc=addTag(addTag(addTag(addTag(doc,{id:1,label:"Floor",axis:"floor"}),{id:2,label:"Wall X",axis:"wall-x"}),{id:3,label:"Ceiling",axis:"ceiling"}),{id:4,label:"Object",axis:"object"})
+        const scale=Math.min(1,960/Math.max(img.naturalWidth,img.naturalHeight))
+        const w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale));committed=null
+        for(const c of [$("base"),$("draw")]){c.width=w;c.height=h}
+        ctx.drawImage(img,0,0,w,h)
+        $("source").textContent=img.naturalWidth+" × "+img.naturalHeight+" source pixels · SHA-256 "+sha
+        rebuild();setEnabled(true);render()
+    }catch(e){if(token===generation){doc=null;setEnabled(false);status(e.message)}}finally{if(url)URL.revokeObjectURL(url)}
+})
+$("load").addEventListener("change",async()=>{
+    if(!doc){status("Choose the matching source photo first.");return}
+    try{const f=$("load").files[0];if(!f)return;doc=parseDocument(await f.text(),doc.source);rebuild();render()}catch(e){status(e.message)}
+})
+$("add").onclick=()=>{if(!doc)return;try{doc=addTag(doc,{id:Number($("id").value),axis:$("axis").value,label:$("label").value});rebuild();$("tag").value=$("id").value;render()}catch(e){status(e.message)}}
+function point(e){const r=$("draw").getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]}
+function drawPending(){
+    if(!pending)return
+    if(committed)ink.putImageData(committed,0,0)
+    const c=paletteColor(doc.tags.find(t=>t.id===pending.tagId));const w=$("draw").width,h=$("draw").height
+    ink.strokeStyle=c.css;ink.fillStyle=c.css;ink.lineCap="round";ink.lineJoin="round";ink.lineWidth=2*pending.brushRadius*Math.min(w,h)
+    ink.beginPath();const [a,...rest]=pending.points;ink.moveTo(a[0]*w,a[1]*h);for(const p of rest)ink.lineTo(p[0]*w,p[1]*h);ink.stroke()
+    if(!rest.length){ink.beginPath();ink.arc(a[0]*w,a[1]*h,ink.lineWidth/2,0,Math.PI*2);ink.fill()}
+}
+function render(){
+    const w=$("draw").width,h=$("draw").height;ink.clearRect(0,0,w,h)
+    if(!doc)return
+    try{
+        const r=rasterize(doc,w,h,{includeInferred:$("infer").checked})
+        const colors=new Map(), sample=document.createElement("canvas");sample.width=sample.height=1;const c=sample.getContext("2d",{willReadFrequently:true})
+        for(const t of doc.tags){const color=paletteColor(t);c.clearRect(0,0,1,1);c.fillStyle=color.css;c.fillRect(0,0,1,1);colors.set(t.id,[...c.getImageData(0,0,1,1).data])}
+        colors.set(255,[255,255,255,190])
+        const pixels=new ImageData(w,h)
+        for(let i=0;i<r.labels.length;i++){const color=colors.get(r.labels[i]);if(color){pixels.data.set(color,i*4);if(!r.observed[i]&&!r.contours[i])pixels.data[i*4+3]=Math.floor(color[3]/2)}}
+        committed=pixels;ink.putImageData(pixels,0,0);drawPending()
+        status(doc.tags.length+" / 254 semantic slots · "+doc.strokes.length+" strokes · source-verified image-space evidence")
+    }catch(e){status(e.message)}
+}
+$("draw").onpointerdown=e=>{if(!doc||!doc.tags.length||e.button!==0)return;pending={tagId:Number($("tag").value),mode:$("mode").value,points:[point(e)],brushRadius:Number($("radius").value)/100};$("draw").setPointerCapture(e.pointerId);drawPending()}
+$("draw").onpointermove=e=>{if(!pending)return;const p=point(e),q=pending.points.at(-1);if(Math.hypot(p[0]-q[0],p[1]-q[1])>.001&&pending.points.length<4096){pending.points.push(p);drawPending()}}
+$("draw").onpointerup=()=>{if(!pending)return;try{doc=addStroke(doc,pending)}catch(e){status(e.message);pending=null;return}pending=null;render()}
+$("draw").onpointercancel=()=>{pending=null;render()}
+$("infer").onchange=render
+function download(text,name){const url=URL.createObjectURL(new Blob([text],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$("save").onclick=()=>doc&&download(serializeDocument(doc),"doodlescript.json")
+$("packet").onclick=()=>doc&&download(JSON.stringify(reviewPacket(doc),null,2),"doodlescript-review.json")
+</script></html>

@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DoodleScript visual feedback v1",
+  "description": "Evidence-bound image-space annotations; no rank, preference score, measured 3D geometry or implicit training.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "source",
+    "tags",
+    "strokes"
+  ],
+  "properties": {
+    "version": {
+      "const": "doodlescript/1"
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 254,
+      "items": {
+        "$ref": "#/$defs/tag"
+      }
+    },
+    "strokes": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/stroke"
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      }
+    },
+    "tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "axis",
+        "glyph"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 254
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "axis": {
+          "enum": [
+            "floor",
+            "wall-x",
+            "wall-y",
+            "ceiling",
+            "object",
+            "other"
+          ]
+        },
+        "glyph": {
+          "type": "string",
+          "pattern": "^[\\u2801-\\u28fe]$"
+        }
+      }
+    },
+    "stroke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strokeId",
+        "tagId",
+        "mode",
+        "authorKind",
+        "author",
+        "brushRadius",
+        "points"
+      ],
+      "properties": {
+        "strokeId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._:-]{1,120}$"
+        },
+        "tagId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 254
+        },
+        "mode": {
+          "enum": [
+            "brush",
+            "contour"
+          ]
+        },
+        "authorKind": {
+          "enum": [
+            "human",
+            "algorithm"
+          ]
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "brushRadius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 0.25
+        },
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}
